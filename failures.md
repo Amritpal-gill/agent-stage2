@@ -67,3 +67,37 @@ The gate ran three times and gave three answers: 36%, 93%, 98%. The instrument
 was wrong twice, both times condemning good documents — 25 first, then 2. What
 caught it was looking at the extracted text directly rather than trusting the
 verdict. Carry this into Stage 4.
+
+
+## 3. "Structural" chunking failed twice, both times on non-prose content
+
+**First attempt:** split on blank lines. 893 chunks from 43 papers (~21/paper),
+p50 3,832 chars, max 9,676.
+
+Cause: `inspect-structure.js` on one paper showed 1,240 single newlines against
+19 blank lines. The extractor emits one \n per *visual line*, not per paragraph.
+Paragraph boundaries were never in the text.
+
+**Fix:** repair line-wrap hyphenation, collapse visual line breaks, split on
+numbered headings, then break oversized sections at sentence ends, cap 1,500.
+
+**Result:** 2,979 chunks, p50 1,284, p95 1,492. Also 795,145 tokens vs fixed's
+902,899 — **12% fewer tokens for 2.5% fewer characters**, purely from rejoining
+hyphenated words. The Unit 1 extraction caveat paid off directly.
+
+**Second attempt still fails on non-prose:**
+- 11 chunks over 3,000 chars (0.4%) — results tables. All numbers, no periods,
+  so the sentence splitter has nothing to cut on.
+- 189 chunks under 120 chars (6.3%) — pseudocode. Lines like "3 L ← level of ep"
+  match the numbered-heading regex, so each algorithm line becomes a chunk.
+
+One root cause: both splitters assume prose. Tables have no sentence boundaries;
+pseudocode line numbers look like section numbers.
+
+Second-order effect: the tiny chunks don't just retrieve nothing individually —
+they fragment the algorithm across a dozen meaningless pieces. "How does HNSW
+insertion work" can't be answered from any of them.
+
+**Not fixing now.** 0.4% and 6.3% won't change which chunker wins, and I can't
+know which wins until I have queries (Unit 4). Detecting non-prose regions is a
+separate problem from chunking.
