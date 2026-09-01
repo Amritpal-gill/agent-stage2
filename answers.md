@@ -8,7 +8,7 @@ Revised using ~4 chars/token.
 **2. Chars-per-token: LOWER than ordinary English**
 My prediction, verbatim: "it takes higher token." The direction, with no stated
 mechanism. The explanation — that math notation, citation markers, and LaTeX
-artifacts break into many small tokens — came from the assistant, not from me.
+artifacts break into many small tokens — came from the assistant, not from me. 
 
 **3. The CSV (~6.5 chars/token) vs the ~4 estimate: ~4 is closer**
 My prediction, verbatim: "ai is closer with 4." No reasoning given, and it was a
@@ -55,11 +55,33 @@ papers (BGE-M3, ALCE, RETRO) are heavy on tables, equations, and multilingual
 content. The least dense (LightRAG at 4.34) reads closest to plain prose. Token
 density is a rough proxy for how much notation a paper carries.
 
-**Status: accepted, not verified.** Verify by tokenizing a plain-English sentence
-against an equation-and-citation-heavy one and comparing chars/token directly.
-Until that's run, this is someone else's explanation that I checked against
-aggregate outliers — which is weaker evidence than it looks, because I already
-believed it when I looked.
+**Status: checked, and my assumed mechanism was wrong.**
+Opened both extremes. Neither first page has equations or tables, so
+"equation-heavy = dense" isn't what I'm seeing. What actually differs:
+BGE-M3 (3.07) has unicode symbols, a bracketed multi-address email blob,
+and heavy hyphenation from line breaks — "distin-guished", "re-trieval".
+LightRAG (4.34) has plain emails, numeric footnotes, and clean prose.
+
+So the density gap is driven by tokenizer-hostile strings — emails, symbols,
+hyphen-split words — not by mathematical notation. And the hyphenation is my PDF
+extractor preserving line breaks, not the paper. Some of the 3.53 is measuring
+my pipeline rather than academic writing.
+
+**Verified on constructed strings:**
+- 4.00 c/t — "The cat sat on the mat..." (plain English)
+- 5.73 c/t — plain academic prose
+- 3.53 c/t — metric named in words
+- 2.24 c/t — same content with citation + LaTeX
+
+Notation is 2.6× denser than plain academic prose. Mechanism confirmed.
+
+Unexpected: plain academic prose (5.73) is LESS dense than simple English
+(4.00). Long common words are one token each; short function words cost a token
+apiece too. So it isn't academic *writing* that's dense — it's notation. My
+corpus at 3.53 sits between the two, which is what a mix should give.
+
+Caveat: my test string had doubled backslashes from PowerShell escaping, which
+slightly inflates the 2.24.
 
 ### What surprised me
 
@@ -73,3 +95,50 @@ This measures text from a PDF extractor, not clean prose. Hyphenation, broken
 ligatures, and stray whitespace all affect tokenization, so some of the 3.53 is
 the extractor rather than the papers. Also: tiktoken is OpenAI's tokenizer, not
 Anthropic's. Useful for relative comparison, not exact for Claude cost math.
+
+### Cost arithmetic (my own numbers)
+
+20 chunks × 500 tokens = 10,000 tokens per query
+× 1,000 queries = 10,000,000 tokens
+@ $1/M (Haiku) = **$10**
+
+vs embedding the whole corpus once: **$0.018**
+
+Querying costs ~550× more than building the index.
+
+At 10 chunks instead of 20: $5. Half the cost. Embedding stays at $0.018 —
+the index doesn't change.
+
+**So bad retrieval isn't a storage problem, it's a per-query prompt problem.**
+If chunking is bad I compensate by retrieving more, and I pay that surcharge on
+every query forever. At 1,000 queries/day for a year: $1,825 good vs $3,650 bad.
+Retrieval quality is a cost problem, not only an accuracy one.
+
+## Unit 1 ladder
+
+**L1 — What is a token?**
+A chunk of text from the model's vocabulary, ~100k pieces. Common whole words are
+one token, rare words split into fragments, symbols usually cost one each.
+Average ~4 characters.
+
+**L2 — Why does academic text tokenize differently from plain English?**
+Notation fragments. Symbols, subscripts and brackets cost roughly one token per
+character, while long common words like "performance" are a single token. So it
+isn't academic writing that's dense — academic prose is actually cheap. It's
+notation.
+
+**L3 — Show me from your own build.**
+Four constructed strings, tiktoken cl100k_base:
+- 4.00 c/t plain English
+- 5.73 c/t plain academic prose
+- 3.53 c/t one metric name added
+- 2.24 c/t same content in full notation
+
+Notation is 2.6× denser than prose for identical meaning.
+
+My corpus: 43 papers, 3,172,986 chars, 899,954 tokens, 3.53 c/t, spread
+3.07–4.34. Predicted 780k, was 13% under. A CSV I was handed said 477k — 89% off.
+
+Cost consequence: embedding once is $0.018. 20 chunks × 500 tokens × 1,000
+queries is $10 — about 550× the index cost. Bad retrieval is a per-query prompt
+problem, not a storage problem.
